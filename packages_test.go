@@ -262,3 +262,37 @@ func TestPackagesDefinitions_findTypeSpec(t *testing.T) {
 	assert.Equal(t, nilTypeSpec, pd.findTypeSpec("others", "User"))
 
 }
+
+// An enum whose constants are split across files must come out in the same
+// order on every run: file path order, then declaration order. Files used to be
+// walked in map order, which flipped such an enum between runs.
+func TestPackagesDefinitions_ParseTypes_EnumAcrossFilesIsDeterministic(t *testing.T) {
+	files := map[string]string{
+		"a_status.go": "package status\n\ntype Status string\n\nconst (\n\tCreated Status = \"created\"\n\tFailed Status = \"error\"\n)\n",
+		"b_extra.go":  "package status\n\nconst Reviewed Status = \"reviewed\"\n",
+		"c_more.go":   "package status\n\nconst Archived Status = \"archived\"\n",
+	}
+	want := []interface{}{"created", "error", "reviewed", "archived"}
+
+	for run := 0; run < 50; run++ {
+		pd := NewPackagesDefinitions()
+		for _, name := range []string{"c_more.go", "a_status.go", "b_extra.go"} {
+			err := pd.ParseFile("example.com/status", filepath.Join("/src/status", name), files[name], ParseModels)
+			assert.NoError(t, err)
+		}
+		_, err := pd.ParseTypes()
+		assert.NoError(t, err)
+
+		def := pd.uniqueDefinitions["status.Status"]
+		if !assert.NotNil(t, def, "status.Status not parsed") {
+			return
+		}
+		got := make([]interface{}, 0, len(def.Enums))
+		for _, e := range def.Enums {
+			got = append(got, e.Value)
+		}
+		if !assert.Equal(t, want, got, "run %d", run) {
+			return
+		}
+	}
+}

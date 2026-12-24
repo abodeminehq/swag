@@ -117,7 +117,18 @@ func (pkgDefs *PackagesDefinitions) RangeFiles(handle func(info *AstFileInfo) er
 // @Return parsed definitions.
 func (pkgDefs *PackagesDefinitions) ParseTypes() (map[*TypeSpecDef]*Schema, error) {
 	parsedSchemas := make(map[*TypeSpecDef]*Schema)
-	for astFile, info := range pkgDefs.files {
+	// Walk files in path order, not map order. Constants are collected in the
+	// order their files are parsed, so an enum whose values are declared in
+	// more than one file came out in a different order on every run.
+	astFiles := make([]*ast.File, 0, len(pkgDefs.files))
+	for astFile := range pkgDefs.files {
+		astFiles = append(astFiles, astFile)
+	}
+	sort.Slice(astFiles, func(i, j int) bool {
+		return pkgDefs.files[astFiles[i]].Path < pkgDefs.files[astFiles[j]].Path
+	})
+	for _, astFile := range astFiles {
+		info := pkgDefs.files[astFile]
 		pkgDefs.parseTypesFromFile(astFile, info.PackagePath, parsedSchemas)
 		pkgDefs.parseFunctionScopedTypesFromFile(astFile, info.PackagePath, parsedSchemas)
 	}
